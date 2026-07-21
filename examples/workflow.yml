@@ -1,0 +1,17 @@
+logging:
+  root_log_level: INFO
+  formatter: standard
+  child_log_levels: {}
+
+main:
+  app_name: flex-container-orchestrator
+
+  db:
+    path: ./runtime/database
+    name: sqlite3-db
+
+  time_settings:
+    tincr: 1
+    tdelta: 6
+    tfreq_f: 6
+    tfreq: 6

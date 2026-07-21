@@ -5,7 +5,7 @@ import os
 import sqlite3
 import sys
 
-from flex_container_orchestrator import CONFIG
+from flex_container_orchestrator.config.service_settings import ServiceSettings
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +170,8 @@ def parse_forecast_datetime(date_str: str, time_str: str) -> datetime.datetime:
 
 
 def generate_forecast_times(
-    start_times: list[datetime.datetime]
+    start_times: list[datetime.datetime],
+    settings: ServiceSettings,
 ) -> tuple[list[list[str]], list[list[datetime.datetime]], set[datetime.datetime]]:
     """
     Generates a list of all required forecasts for Flexpart simulations.
@@ -187,9 +188,11 @@ def generate_forecast_times(
             - all_input_forecasts_set: A set of unique forecasts reference datetime objects
               required for Flexpart simulations.
     """
-    time_delta = CONFIG.main.time_settings.tdelta
-    time_increment = CONFIG.main.time_settings.tincr
-    run_frequency = CONFIG.main.time_settings.tfreq
+    time_settings = settings.main.time_settings
+
+    time_delta = time_settings.tdelta
+    time_increment = time_settings.tincr
+    run_frequency = time_settings.tfreq
 
     all_input_forecasts = []
     all_flexpart_leadtimes = []
@@ -236,7 +239,12 @@ def create_flexpart_configs(
     return configs
 
 
-def run_aggregator(date: str, time: str, step: int) -> list[dict]:
+def run_aggregator(
+    date: str,
+    time: str,
+    step: int,
+    settings: ServiceSettings,
+) -> list[dict]:
     """
     Checks if Flexpart can be launched with the processed new lead time and prepares input configurations.
 
@@ -249,19 +257,26 @@ def run_aggregator(date: str, time: str, step: int) -> list[dict]:
         list[dict]: List of configuration dictionaries for Flexpart.
     """
 
-    db_path = os.path.join(CONFIG.main.db.path, CONFIG.main.db.name)
+    db_path = os.path.join(
+        settings.main.db.path,
+        settings.main.db.name,
+    )
     with connect_db(db_path) as conn:
         try:
             forecast_reftime = parse_forecast_datetime(date, time)
             start_times = generate_flexpart_start_times(
                 forecast_reftime,
                 step,
-                CONFIG.main.time_settings.tdelta,
-                CONFIG.main.time_settings.tfreq_f
+                settings.main.time_settings.tdelta,
+                settings.main.time_settings.tfreq_f,
             )
 
-            input_forecasts, flexpart_leadtimes, input_forecasts_set = generate_forecast_times(start_times)
-
+            input_forecasts, flexpart_leadtimes, input_forecasts_set = (
+                generate_forecast_times(
+                    start_times=start_times,
+                    settings=settings,
+                )
+            )
             # Retrieve processed forecasts from the database
             processed_forecasts = fetch_processed_forecasts(conn, input_forecasts_set)
 

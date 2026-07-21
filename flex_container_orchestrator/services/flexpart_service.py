@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from flex_container_orchestrator.domain.lead_time_aggregator import run_aggregator
-from flex_container_orchestrator import CONFIG
+from flex_container_orchestrator.config.service_settings import ServiceSettings
 from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,13 @@ def login_ecr():
         logger.error("Error logging in to Docker: %s", e)
         sys.exit(1)
 
-def main(date: str, location: str, time: str, step: str) -> None:
+def main(
+    date: str,
+    location: str,
+    time: str,
+    step: str,
+    settings: ServiceSettings,
+) -> None:
     # Retrieve ECR login password and log in to Docker
     login_ecr()
 
@@ -74,7 +80,7 @@ def main(date: str, location: str, time: str, step: str) -> None:
         "TIME": time,
         "STEP": step,
         "LOCATION": location,
-        "MAIN__DB_PATH": CONFIG.main.db.path,
+        "MAIN__DB_PATH": settings.main.db.path,
 
         # Placeholders for later-use vars to suppress warnings
         "RELEASE_SITE_NAME": "",
@@ -107,8 +113,12 @@ def main(date: str, location: str, time: str, step: str) -> None:
 
     # ====== Run lead_time_aggregator.py ======
     try:
-        configurations = run_aggregator(date, time, int(step))
-
+        configurations = run_aggregator(
+            date=date,
+            time=time,
+            step=int(step),
+            settings=settings,
+        )
     except Exception as e:
         logger.error("Aggregator encountered an error: %s", e)
         sys.exit(1)

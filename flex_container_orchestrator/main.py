@@ -3,6 +3,7 @@
 import argparse
 import logging
 from pathlib import Path
+import subprocess
 
 from pydantic import ValidationError
 
@@ -74,13 +75,23 @@ def main() -> None:
     # Configure logging only after the external configuration has been loaded.
     logging_config.apply_logging_settings(settings.logging)
 
-    flexpart_service.main(
-        date=args.date,
-        location=args.location,
-        time=args.time,
-        step=args.step,
-        settings=settings,
-    )
+    try:
+        flexpart_service.main(
+            date=args.date,
+            location=args.location,
+            time=args.time,
+            step=args.step,
+            settings=settings,
+        )
+    except subprocess.CalledProcessError as error:
+        logger.error(
+            "Workflow component failed with exit code %s.",
+            error.returncode,
+        )
+        raise SystemExit(error.returncode) from error
+    except Exception as error:
+        logger.exception("Workflow execution failed.")
+        raise SystemExit(1) from error
 
 
 if __name__ == "__main__":

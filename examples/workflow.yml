@@ -6,6 +6,13 @@ logging:
 main:
   app_name: flex-container-orchestrator
 
+  runtime:
+    compose_file: ./docker-compose.yml
+
+  workflow:
+    release_site_name: BEZ
+    plotting_preset: opr/ifs-hres-eu/all_pdf
+
   db:
     path: ./runtime/database
     name: sqlite3-db

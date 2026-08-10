@@ -46,12 +46,10 @@ def create_argument_parser() -> argparse.ArgumentParser:
 
     parser.add_argument(
         "--location",
-        type=str,
+        type=str.upper,
+        choices=["BEZ", "LEI", "GOE", "MUE", "FES", "BUG"],
         required=True,
-        help=(
-            "S3 object prefix, for example "
-            "s3://flexpart-input/P1S011818000011900001"
-        ),
+        help="Predefined FLEXPART release site",
     )
 
     parser.add_argument(

@@ -15,7 +15,7 @@ from flex_container_orchestrator.domain.forecast_cycle import (
 
 @pytest.mark.parametrize(
     "time, expected",
-    [("00", "oper"), ("06", "scda"), ("12", "oper"), ("18", "scda")],
+    [("00", "oper"), ("06", "oper"), ("12", "oper"), ("18", "oper")],
 )
 def test_stream_for_time(time, expected):
     assert stream_for_time(time) == expected
@@ -25,16 +25,16 @@ def test_explicit_cycle():
     assert explicit_cycle("20260810", "06") == ForecastCycle(
         date="20260810",
         time="06",
-        stream="scda",
+        stream="oper",
     )
 
 
 def test_candidate_cycles_cross_midnight():
     now = dt.datetime(2026, 8, 10, 8, 50, tzinfo=dt.timezone.utc)
     assert candidate_cycles(now=now, lookback_cycles=3) == [
-        ForecastCycle("20260810", "06", "scda"),
+        ForecastCycle("20260810", "06", "oper"),
         ForecastCycle("20260810", "00", "oper"),
-        ForecastCycle("20260809", "18", "scda"),
+        ForecastCycle("20260809", "18", "oper"),
     ]
 
 

@@ -3,7 +3,7 @@ name = "flex-container-orchestrator"
 # Keep only Major and Minor version in this configuration,
 # the patch version is calculated when releasing the library
 version = "1.0"
-description = "The flex-container-orchestrator manages Aviso notifications and triggers the flexprep and flexpart containers, as well as the file aggregation script for Flexpart."
+description = "Orchestrate IFS retrieval/preprocessing, FLEXPART simulations, and plotting."
 authors = ["Nina Burgdorfer <nina.burgdorfer@meteoswiss.ch>"]
 readme = "README.rst"
 include = ["HISTORY.rst"]
@@ -15,6 +15,7 @@ pydantic = "^2.9.2"
 pydantic-settings = "^2.6.0"
 python-json-logger = "^2.0.7"
 pyyaml = "^6.0.2"
+flexprep = "0.2.2"
 
 [tool.poetry.group.dev.dependencies]
 mypy = "^1.10.0"

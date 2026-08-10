@@ -20,6 +20,15 @@ class RuntimeSettings(BaseModel):
     compose_file: str
 
 
+class FlexprepSettings(BaseModel):
+    output_dir: str
+    area: tuple[float, float, float, float] = (65.0, -10.0, 35.0, 47.0)
+    grid: tuple[float, float] = (0.25, 0.25)
+    max_level: int = 137
+    mars_class: str = "od"
+    expver: str = "1"
+
+
 class WorkflowSettings(BaseModel):
     release_site_name: str
     plotting_preset: str
@@ -30,6 +39,7 @@ class AppSettings(BaseModel):
     time_settings: TimeSettings
     db: DBTableSettings
     runtime: RuntimeSettings
+    flexprep: FlexprepSettings
     workflow: WorkflowSettings
 
 

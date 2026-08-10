@@ -9,6 +9,14 @@ main:
   runtime:
     compose_file: ./docker-compose.yml
 
+  flexprep:
+    output_dir: ./runtime/meteorology
+    area: [65, -10, 35, 47]
+    grid: [0.25, 0.25]
+    max_level: 137
+    mars_class: od
+    expver: "1"
+
   workflow:
     release_site_name: BEZ
     plotting_preset: opr/ifs-hres-eu/all_pdf

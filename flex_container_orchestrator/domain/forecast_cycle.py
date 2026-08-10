@@ -13,9 +13,9 @@ logger = logging.getLogger(__name__)
 _CYCLE_HOURS = (0, 6, 12, 18)
 _STREAM_BY_HOUR = {
     0: "oper",
-    6: "scda",
+    6: "oper",
     12: "oper",
-    18: "scda",
+    18: "oper",
 }
 _NUMBER_OF_FIELDS = re.compile(r"number_of_fields=(\d+);")
 

@@ -65,7 +65,7 @@ def _run_flexprep_pipeline(
     from flexprep.sources.mars import retrieve_ifs
 
     flexprep_settings = settings.main.flexprep
-    step = f"1/to/{max_step}/by/1"
+    step = f"0/to/{max_step}/by/1"
 
     logger.info(
         "Retrieving IFS with flexprep: date=%s time=%s stream=%s step=%s",

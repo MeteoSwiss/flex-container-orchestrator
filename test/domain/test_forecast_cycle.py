@@ -40,7 +40,7 @@ def test_candidate_cycles_cross_midnight():
 
 @patch("flex_container_orchestrator.domain.forecast_cycle._available_field_count")
 def test_is_cycle_complete(mock_count):
-    mock_count.side_effect = [3, 312, 9408, 3288]
+    mock_count.side_effect = [3, 325, 9800, 3425]
     assert is_cycle_complete(ForecastCycle("20260810", "00", "oper"), 24)
 
 

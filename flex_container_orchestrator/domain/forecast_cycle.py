@@ -148,7 +148,7 @@ def is_cycle_complete(cycle: ForecastCycle, max_step: int) -> bool:
     if max_step < 1:
         raise ValueError("max_step must be at least 1 hour.")
 
-    forecast_steps = f"1/to/{max_step}/by/1"
+    forecast_steps = f"0/to/{max_step}/by/1"
     checks = (
         (
             "constants",
@@ -168,7 +168,7 @@ def is_cycle_complete(cycle: ForecastCycle, max_step: int) -> bool:
                 param="134/141/164/165/166/167/168/142/143/146/176/180/181",
                 step=forecast_steps,
             ),
-            13 * max_step,
+            13 * (max_step + 1),
         ),
         (
             "model levels",
@@ -179,7 +179,7 @@ def is_cycle_complete(cycle: ForecastCycle, max_step: int) -> bool:
                 param="133/131/132/130",
                 step=forecast_steps,
             ),
-            4 * 98 * max_step,
+            4 * 98 * (max_step + 1),
         ),
         (
             "vertical motion",
@@ -190,7 +190,7 @@ def is_cycle_complete(cycle: ForecastCycle, max_step: int) -> bool:
                 param="77",
                 step=forecast_steps,
             ),
-            137 * max_step,
+            137 * (max_step + 1),
         ),
     )
 
@@ -220,7 +220,7 @@ def resolve_latest_complete_cycle(
     """Return the newest recent IFS cycle complete through ``max_step``."""
     for cycle in candidate_cycles(now=now, lookback_cycles=lookback_cycles):
         logger.info(
-            "Checking IFS cycle %s %s UTC (%s) for steps 1-%d.",
+            "Checking IFS cycle %s %s UTC (%s) for steps 0-%d.",
             cycle.date,
             cycle.time,
             cycle.stream,
@@ -237,5 +237,5 @@ def resolve_latest_complete_cycle(
 
     raise RuntimeError(
         f"No complete IFS cycle found in the last {lookback_cycles} cycles "
-        f"for forecast steps 1-{max_step}."
+        f"for forecast steps 0-{max_step}."
     )

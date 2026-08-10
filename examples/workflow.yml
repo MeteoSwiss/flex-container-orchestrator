@@ -8,6 +8,8 @@ main:
 
   runtime:
     compose_file: ./docker-compose.yml
+    run_dir: ./runtime/runs
+    plot_dir: ./runtime/plots
 
   flexprep:
     output_dir: ./runtime/meteorology
@@ -20,6 +22,7 @@ main:
   workflow:
     release_site_name: BEZ
     plotting_preset: opr/ifs-hres-eu/all_pdf
+    emission_duration_hours: 1
 
   db:
     path: ./runtime/database

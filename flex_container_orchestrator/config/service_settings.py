@@ -18,6 +18,8 @@ class DBTableSettings(BaseModel):
 
 class RuntimeSettings(BaseModel):
     compose_file: str
+    run_dir: str = "./runtime/runs"
+    plot_dir: str = "./runtime/plots"
 
 
 class FlexprepSettings(BaseModel):
@@ -32,6 +34,7 @@ class FlexprepSettings(BaseModel):
 class WorkflowSettings(BaseModel):
     release_site_name: str
     plotting_preset: str
+    emission_duration_hours: int = 1
 
 
 class AppSettings(BaseModel):

@@ -46,18 +46,41 @@ def test_single_run_configuration():
         "IEDATE": "20260811",
         "IETIME": "00",
         "FORECAST_DATETIME": "202608100000",
+        "EMISSION_START_YYYY": "2026",
+        "EMISSION_START_MM": "08",
+        "EMISSION_START_DD": "10",
+        "EMISSION_START_ZZ": "01",
+        "EMISSION_END_YYYY": "2026",
+        "EMISSION_END_MM": "08",
+        "EMISSION_END_DD": "10",
+        "EMISSION_END_ZZ": "02",
+        "SIMULATION_END_YYYY": "2026",
+        "SIMULATION_END_MM": "08",
+        "SIMULATION_END_DD": "11",
+        "SIMULATION_END_ZZ": "00",
     }
 
 
 @patch("flex_container_orchestrator.services.flexpart_service.run_component")
 @patch("flex_container_orchestrator.services.flexpart_service.prepare_meteorology")
-def test_flexpart_starts_only_after_meteorology_is_ready(mock_prepare, mock_run):
-    mock_prepare.return_value = "/data/meteo/20260810T00"
+def test_flexpart_starts_only_after_meteorology_is_ready(
+    mock_prepare,
+    mock_run,
+    tmp_path,
+):
+    meteorology_dir = tmp_path / "meteo" / "20260810T00"
+    mock_prepare.return_value = meteorology_dir
     settings = SimpleNamespace(
         main=SimpleNamespace(
-            runtime=SimpleNamespace(compose_file="docker-compose.yml"),
-            db=SimpleNamespace(path="/data/db"),
-            workflow=SimpleNamespace(plotting_preset="opr/ifs-hres-eu/all_pdf"),
+            runtime=SimpleNamespace(
+                compose_file="docker-compose.yml",
+                run_dir=str(tmp_path / "runs"),
+                plot_dir=str(tmp_path / "plots"),
+            ),
+            workflow=SimpleNamespace(
+                plotting_preset="opr/ifs-hres-eu/all_pdf",
+                emission_duration_hours=1,
+            ),
         )
     )
 
@@ -68,8 +91,14 @@ def test_flexpart_starts_only_after_meteorology_is_ready(mock_prepare, mock_run)
         "pyflexplot",
     ]
     flexpart_variables = mock_run.call_args_list[0].kwargs["variables"]
-    assert flexpart_variables["METEO_DIR"] == "/data/meteo/20260810T00"
+    assert flexpart_variables["METEO_DIR"] == str(meteorology_dir)
     assert flexpart_variables["RELEASE_SITE_NAME"] == "BEZ"
+    assert flexpart_variables["FLEXPART_RUN_DIR"] == str(
+        (tmp_path / "runs" / "20260810T00").resolve()
+    )
+    assert flexpart_variables["PLOT_DIR"] == str(
+        (tmp_path / "plots" / "20260810T00" / "BEZ").resolve()
+    )
 
 
 @patch("flex_container_orchestrator.services.flexpart_service.run_component")

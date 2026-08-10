@@ -3,7 +3,9 @@
 import datetime as dt
 import logging
 import os
+import shutil
 import subprocess
+from pathlib import Path
 
 from flex_container_orchestrator.config.service_settings import ServiceSettings
 from flex_container_orchestrator.domain.forecast_cycle import ForecastCycle
@@ -41,19 +43,71 @@ def run_component(
     )
 
 
-def _single_run_configuration(date: str, time: str, step: int) -> dict[str, str]:
-    """Build one run spanning the flexprep validity times 1..N."""
+def _single_run_configuration(
+    date: str,
+    time: str,
+    step: int,
+    emission_duration_hours: int = 1,
+) -> dict[str, str]:
+    """Build timing variables for one forward FLEXPART run."""
     reference_time = dt.datetime.strptime(f"{date}{time}", "%Y%m%d%H")
-    start_time = reference_time + dt.timedelta(hours=1)
-    end_time = reference_time + dt.timedelta(hours=step)
+    emission_start = reference_time + dt.timedelta(hours=1)
+    simulation_end = reference_time + dt.timedelta(hours=step)
+    emission_end = min(
+        emission_start + dt.timedelta(hours=emission_duration_hours),
+        simulation_end,
+    )
 
     return {
-        "IBDATE": start_time.strftime("%Y%m%d"),
-        "IBTIME": start_time.strftime("%H"),
-        "IEDATE": end_time.strftime("%Y%m%d"),
-        "IETIME": end_time.strftime("%H"),
+        "IBDATE": emission_start.strftime("%Y%m%d"),
+        "IBTIME": emission_start.strftime("%H"),
+        "IEDATE": simulation_end.strftime("%Y%m%d"),
+        "IETIME": simulation_end.strftime("%H"),
         "FORECAST_DATETIME": reference_time.strftime("%Y%m%d%H%M"),
+        "EMISSION_START_YYYY": emission_start.strftime("%Y"),
+        "EMISSION_START_MM": emission_start.strftime("%m"),
+        "EMISSION_START_DD": emission_start.strftime("%d"),
+        "EMISSION_START_ZZ": emission_start.strftime("%H"),
+        "EMISSION_END_YYYY": emission_end.strftime("%Y"),
+        "EMISSION_END_MM": emission_end.strftime("%m"),
+        "EMISSION_END_DD": emission_end.strftime("%d"),
+        "EMISSION_END_ZZ": emission_end.strftime("%H"),
+        "SIMULATION_END_YYYY": simulation_end.strftime("%Y"),
+        "SIMULATION_END_MM": simulation_end.strftime("%m"),
+        "SIMULATION_END_DD": simulation_end.strftime("%d"),
+        "SIMULATION_END_ZZ": simulation_end.strftime("%H"),
     }
+
+
+def _prepare_runtime_directories(
+    date: str,
+    time: str,
+    location: str,
+    settings: ServiceSettings,
+) -> tuple[Path, Path]:
+    """Create host directories persisted across short-lived containers."""
+    cycle_name = f"{date}T{time}"
+    run_dir = Path(settings.main.runtime.run_dir).expanduser().resolve() / cycle_name
+    plot_dir = (
+        Path(settings.main.runtime.plot_dir).expanduser().resolve()
+        / cycle_name
+        / location
+    )
+
+    run_dir.mkdir(parents=True, exist_ok=True)
+    plot_dir.mkdir(parents=True, exist_ok=True)
+
+    # flexpart_ifs_utils uses os.makedirs(job_dir) without exist_ok. Remove only
+    # the selected site's previous job so an explicit cycle can be rerun safely.
+    previous_job = run_dir / location
+    if previous_job.exists():
+        shutil.rmtree(previous_job)
+
+    runtime_configuration = run_dir / "runtime_configuration.yaml"
+    if runtime_configuration.exists():
+        runtime_configuration.unlink()
+
+    return run_dir, plot_dir
 
 
 def main(
@@ -76,15 +130,27 @@ def main(
         settings=settings,
     )
 
-    configuration = _single_run_configuration(date, time, max_step)
+    run_dir, plot_dir = _prepare_runtime_directories(
+        date=date,
+        time=time,
+        location=location,
+        settings=settings,
+    )
+    configuration = _single_run_configuration(
+        date,
+        time,
+        max_step,
+        settings.main.workflow.emission_duration_hours,
+    )
     run_variables = {
         "DATE": date,
         "TIME": time,
         "STREAM": stream,
         "STEP": step,
         "LOCATION": location,
-        "MAIN__DB_PATH": settings.main.db.path,
         "METEO_DIR": str(meteorology_dir),
+        "FLEXPART_RUN_DIR": str(run_dir),
+        "PLOT_DIR": str(plot_dir),
         "RELEASE_SITE_NAME": location,
         "PRESET": settings.main.workflow.plotting_preset,
         **configuration,

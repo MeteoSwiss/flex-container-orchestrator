@@ -46,10 +46,9 @@ def create_argument_parser() -> argparse.ArgumentParser:
 
     parser.add_argument(
         "--location",
-        type=str.upper,
-        choices=["BEZ", "LEI", "GOE", "MUE", "FES", "BUG"],
+        type=str,
         required=True,
-        help="Predefined FLEXPART release site",
+        help="Predefined release site from the FLEXPART runtime configuration",
     )
 
     parser.add_argument(

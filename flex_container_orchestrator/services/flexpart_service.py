@@ -45,6 +45,7 @@ def main(
     date: str,
     location: str,
     time: str,
+    stream: str,
     step: str,
     settings: ServiceSettings,
 ) -> None:
@@ -53,6 +54,7 @@ def main(
     base_variables = {
         "DATE": date,
         "TIME": time,
+        "STREAM": stream,
         "STEP": step,
         "LOCATION": location,
         "MAIN__DB_PATH": settings.main.db.path,

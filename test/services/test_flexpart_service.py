@@ -1,24 +1,35 @@
-import logging
+from unittest.mock import patch
 
-import pytest
-
-from flex_container_orchestrator.services.flexpart_service import run_command
+from flex_container_orchestrator.services.flexpart_service import run_component
 
 
-# Mock logging
-@pytest.fixture(autouse=True)
-def mock_logging(caplog):
-    with caplog.at_level(logging.INFO):
-        yield caplog
+@patch("flex_container_orchestrator.services.flexpart_service.subprocess.run")
+def test_run_component(mock_run):
+    class Runtime:
+        compose_file = "/etc/flexpart-ifs/docker-compose.yml"
 
+    class Main:
+        runtime = Runtime()
 
-def test_run_command_success():
-    command = ["echo", "Hello"]
-    result = run_command(command, capture_output=True)
-    assert result == b"Hello"
+    class Settings:
+        main = Main()
 
+    run_component(
+        service="flexprep",
+        settings=Settings(),
+        variables={"DATE": "20260810", "STREAM": "oper"},
+    )
 
-def test_run_command_failure():
-    command = ["false"]  # This command will fail
-    with pytest.raises(SystemExit):
-        run_command(command)
+    command = [
+        "docker",
+        "compose",
+        "-f",
+        "/etc/flexpart-ifs/docker-compose.yml",
+        "run",
+        "--rm",
+        "flexprep",
+    ]
+    assert mock_run.call_args.args[0] == command
+    assert mock_run.call_args.kwargs["check"] is True
+    assert mock_run.call_args.kwargs["env"]["DATE"] == "20260810"
+    assert mock_run.call_args.kwargs["env"]["STREAM"] == "oper"

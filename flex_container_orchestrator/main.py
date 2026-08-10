@@ -9,6 +9,10 @@ from pydantic import ValidationError
 
 from flex_container_orchestrator.config import logger as logging_config
 from flex_container_orchestrator.config.loader import load_settings
+from flex_container_orchestrator.domain.forecast_cycle import (
+    explicit_cycle,
+    resolve_latest_complete_cycle,
+)
 from flex_container_orchestrator.services import flexpart_service
 
 logger = logging.getLogger(__name__)
@@ -28,11 +32,16 @@ def create_argument_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    parser.add_argument(
+    forecast_group = parser.add_mutually_exclusive_group(required=True)
+    forecast_group.add_argument(
+        "--latest",
+        action="store_true",
+        help="Use the latest complete IFS forecast cycle available in MARS",
+    )
+    forecast_group.add_argument(
         "--date",
         type=str,
-        required=True,
-        help="Date parameter in format YYYYMMDD",
+        help="Explicit IFS forecast date in format YYYYMMDD",
     )
 
     parser.add_argument(
@@ -48,15 +57,14 @@ def create_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--time",
         type=str,
-        required=True,
-        help="Time parameter in format HH",
+        help="Explicit IFS cycle time: 00, 06, 12, or 18",
     )
 
     parser.add_argument(
         "--step",
         type=str,
         required=True,
-        help="Forecast step parameter",
+        help="Maximum forecast lead time in hours, for example 24",
     )
 
     return parser
@@ -76,10 +84,27 @@ def main() -> None:
     logging_config.apply_logging_settings(settings.logging)
 
     try:
+        max_step = int(args.step)
+    except ValueError as error:
+        parser.error("--step must be an integer number of forecast hours")
+        raise AssertionError from error  # pragma: no cover
+
+    try:
+        if args.latest:
+            cycle = resolve_latest_complete_cycle(max_step=max_step)
+        else:
+            if args.time is None:
+                parser.error("--time is required when --date is used")
+            cycle = explicit_cycle(args.date, args.time)
+    except (ValueError, RuntimeError) as error:
+        parser.error(str(error))
+
+    try:
         flexpart_service.main(
-            date=args.date,
+            date=cycle.date,
             location=args.location,
-            time=args.time,
+            time=cycle.time,
+            stream=cycle.stream,
             step=args.step,
             settings=settings,
         )

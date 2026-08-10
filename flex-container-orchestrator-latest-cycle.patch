@@ -1,0 +1,479 @@
+diff --git a/flex_container_orchestrator/domain/forecast_cycle.py b/flex_container_orchestrator/domain/forecast_cycle.py
+new file mode 100644
+index 0000000..46ecf8d
+--- /dev/null
++++ b/flex_container_orchestrator/domain/forecast_cycle.py
+@@ -0,0 +1,241 @@
++"""Resolve explicit or latest complete IFS forecast cycles in MARS."""
++
++from __future__ import annotations
++
++import datetime as dt
++import logging
++import re
++import subprocess
++from dataclasses import dataclass
++
++logger = logging.getLogger(__name__)
++
++_CYCLE_HOURS = (0, 6, 12, 18)
++_STREAM_BY_HOUR = {
++    0: "oper",
++    6: "scda",
++    12: "oper",
++    18: "scda",
++}
++_NUMBER_OF_FIELDS = re.compile(r"number_of_fields=(\d+);")
++
++
++@dataclass(frozen=True)
++class ForecastCycle:
++    """Concrete IFS forecast cycle to pass to downstream components."""
++
++    date: str
++    time: str
++    stream: str
++
++
++def stream_for_time(time: str) -> str:
++    """Return the operational MARS stream for an IFS cycle hour."""
++    try:
++        hour = int(time)
++    except ValueError as error:
++        raise ValueError(f"Invalid IFS cycle time: {time!r}") from error
++
++    if hour not in _STREAM_BY_HOUR:
++        allowed = ", ".join(f"{value:02d}" for value in _CYCLE_HOURS)
++        raise ValueError(
++            f"Unsupported IFS cycle time {hour:02d}; expected one of {allowed}."
++        )
++
++    return _STREAM_BY_HOUR[hour]
++
++
++def explicit_cycle(date: str, time: str) -> ForecastCycle:
++    """Validate and normalize an explicitly requested IFS cycle."""
++    try:
++        parsed_date = dt.datetime.strptime(date, "%Y%m%d")
++    except ValueError as error:
++        raise ValueError("Date must use YYYYMMDD format.") from error
++
++    hour = int(time)
++    stream = stream_for_time(time)
++
++    return ForecastCycle(
++        date=parsed_date.strftime("%Y%m%d"),
++        time=f"{hour:02d}",
++        stream=stream,
++    )
++
++
++def candidate_cycles(
++    now: dt.datetime | None = None,
++    lookback_cycles: int = 8,
++) -> list[ForecastCycle]:
++    """Return recent 6-hourly IFS cycles, newest first."""
++    if lookback_cycles < 1:
++        raise ValueError("lookback_cycles must be at least 1.")
++
++    current = now or dt.datetime.now(dt.timezone.utc)
++    if current.tzinfo is None:
++        current = current.replace(tzinfo=dt.timezone.utc)
++    else:
++        current = current.astimezone(dt.timezone.utc)
++
++    newest_hour = current.hour - (current.hour % 6)
++    newest = current.replace(
++        hour=newest_hour,
++        minute=0,
++        second=0,
++        microsecond=0,
++    )
++
++    cycles: list[ForecastCycle] = []
++    for offset in range(lookback_cycles):
++        candidate = newest - dt.timedelta(hours=6 * offset)
++        cycles.append(
++            ForecastCycle(
++                date=candidate.strftime("%Y%m%d"),
++                time=candidate.strftime("%H"),
++                stream=stream_for_time(candidate.strftime("%H")),
++            )
++        )
++    return cycles
++
++
++def _mars_list_request(
++    cycle: ForecastCycle,
++    *,
++    levtype: str,
++    param: str,
++    step: str,
++    levelist: str | None = None,
++) -> str:
++    lines = [
++        "list,",
++        "  output=cost,",
++        "  class=od,",
++        "  type=fc,",
++        f"  stream={cycle.stream},",
++        "  expver=1,",
++        f"  date={cycle.date},",
++        f"  time={cycle.time}00,",
++        f"  step={step},",
++        f"  levtype={levtype},",
++    ]
++    if levelist is not None:
++        lines.append(f"  levelist={levelist},")
++    lines.append(f"  param={param}")
++    return "\n".join(lines) + "\n"
++
++
++def _available_field_count(request: str) -> int | None:
++    """Run a MARS LIST request and return its reported field count."""
++    result = subprocess.run(
++        ["mars"],
++        input=request,
++        text=True,
++        capture_output=True,
++        check=False,
++    )
++
++    output = f"{result.stdout}\n{result.stderr}"
++    match = _NUMBER_OF_FIELDS.search(output)
++
++    if result.returncode != 0 or match is None:
++        logger.debug("MARS availability check failed: %s", output.strip())
++        return None
++
++    return int(match.group(1))
++
++
++def is_cycle_complete(cycle: ForecastCycle, max_step: int) -> bool:
++    """Check that the fields required by flexprep exist for a forecast cycle."""
++    if max_step < 1:
++        raise ValueError("max_step must be at least 1 hour.")
++
++    forecast_steps = f"1/to/{max_step}/by/1"
++    checks = (
++        (
++            "constants",
++            _mars_list_request(
++                cycle,
++                levtype="sfc",
++                param="129/172/160",
++                step="0",
++            ),
++            3,
++        ),
++        (
++            "surface",
++            _mars_list_request(
++                cycle,
++                levtype="sfc",
++                param="134/141/164/165/166/167/168/142/143/146/176/180/181",
++                step=forecast_steps,
++            ),
++            13 * max_step,
++        ),
++        (
++            "model levels",
++            _mars_list_request(
++                cycle,
++                levtype="ml",
++                levelist="40/to/137",
++                param="133/131/132/130",
++                step=forecast_steps,
++            ),
++            4 * 98 * max_step,
++        ),
++        (
++            "vertical motion",
++            _mars_list_request(
++                cycle,
++                levtype="ml",
++                levelist="1/to/137",
++                param="77",
++                step=forecast_steps,
++            ),
++            137 * max_step,
++        ),
++    )
++
++    for name, request, expected_count in checks:
++        actual_count = _available_field_count(request)
++        if actual_count != expected_count:
++            logger.info(
++                "IFS cycle %s %s UTC (%s) is incomplete for %s: expected %d fields, found %s.",
++                cycle.date,
++                cycle.time,
++                cycle.stream,
++                name,
++                expected_count,
++                actual_count if actual_count is not None else "no result",
++            )
++            return False
++
++    return True
++
++
++def resolve_latest_complete_cycle(
++    max_step: int,
++    *,
++    lookback_cycles: int = 8,
++    now: dt.datetime | None = None,
++) -> ForecastCycle:
++    """Return the newest recent IFS cycle complete through ``max_step``."""
++    for cycle in candidate_cycles(now=now, lookback_cycles=lookback_cycles):
++        logger.info(
++            "Checking IFS cycle %s %s UTC (%s) for steps 1-%d.",
++            cycle.date,
++            cycle.time,
++            cycle.stream,
++            max_step,
++        )
++        if is_cycle_complete(cycle, max_step):
++            logger.info(
++                "Selected latest complete IFS cycle: %s %s UTC (%s).",
++                cycle.date,
++                cycle.time,
++                cycle.stream,
++            )
++            return cycle
++
++    raise RuntimeError(
++        f"No complete IFS cycle found in the last {lookback_cycles} cycles "
++        f"for forecast steps 1-{max_step}."
++    )
+diff --git a/flex_container_orchestrator/main.py b/flex_container_orchestrator/main.py
+index 316fb85..90ebb5f 100644
+--- a/flex_container_orchestrator/main.py
++++ b/flex_container_orchestrator/main.py
+@@ -9,6 +9,10 @@ from pydantic import ValidationError
+ 
+ from flex_container_orchestrator.config import logger as logging_config
+ from flex_container_orchestrator.config.loader import load_settings
++from flex_container_orchestrator.domain.forecast_cycle import (
++    explicit_cycle,
++    resolve_latest_complete_cycle,
++)
+ from flex_container_orchestrator.services import flexpart_service
+ 
+ logger = logging.getLogger(__name__)
+@@ -28,11 +32,16 @@ def create_argument_parser() -> argparse.ArgumentParser:
+         ),
+     )
+ 
+-    parser.add_argument(
++    forecast_group = parser.add_mutually_exclusive_group(required=True)
++    forecast_group.add_argument(
++        "--latest",
++        action="store_true",
++        help="Use the latest complete IFS forecast cycle available in MARS",
++    )
++    forecast_group.add_argument(
+         "--date",
+         type=str,
+-        required=True,
+-        help="Date parameter in format YYYYMMDD",
++        help="Explicit IFS forecast date in format YYYYMMDD",
+     )
+ 
+     parser.add_argument(
+@@ -48,15 +57,14 @@ def create_argument_parser() -> argparse.ArgumentParser:
+     parser.add_argument(
+         "--time",
+         type=str,
+-        required=True,
+-        help="Time parameter in format HH",
++        help="Explicit IFS cycle time: 00, 06, 12, or 18",
+     )
+ 
+     parser.add_argument(
+         "--step",
+         type=str,
+         required=True,
+-        help="Forecast step parameter",
++        help="Maximum forecast lead time in hours, for example 24",
+     )
+ 
+     return parser
+@@ -75,11 +83,28 @@ def main() -> None:
+     # Configure logging only after the external configuration has been loaded.
+     logging_config.apply_logging_settings(settings.logging)
+ 
++    try:
++        max_step = int(args.step)
++    except ValueError as error:
++        parser.error("--step must be an integer number of forecast hours")
++        raise AssertionError from error  # pragma: no cover
++
++    try:
++        if args.latest:
++            cycle = resolve_latest_complete_cycle(max_step=max_step)
++        else:
++            if args.time is None:
++                parser.error("--time is required when --date is used")
++            cycle = explicit_cycle(args.date, args.time)
++    except (ValueError, RuntimeError) as error:
++        parser.error(str(error))
++
+     try:
+         flexpart_service.main(
+-            date=args.date,
++            date=cycle.date,
+             location=args.location,
+-            time=args.time,
++            time=cycle.time,
++            stream=cycle.stream,
+             step=args.step,
+             settings=settings,
+         )
+diff --git a/flex_container_orchestrator/services/flexpart_service.py b/flex_container_orchestrator/services/flexpart_service.py
+index 5c2fed3..cf960e0 100755
+--- a/flex_container_orchestrator/services/flexpart_service.py
++++ b/flex_container_orchestrator/services/flexpart_service.py
+@@ -45,6 +45,7 @@ def main(
+     date: str,
+     location: str,
+     time: str,
++    stream: str,
+     step: str,
+     settings: ServiceSettings,
+ ) -> None:
+@@ -53,6 +54,7 @@ def main(
+     base_variables = {
+         "DATE": date,
+         "TIME": time,
++        "STREAM": stream,
+         "STEP": step,
+         "LOCATION": location,
+         "MAIN__DB_PATH": settings.main.db.path,
+diff --git a/test/domain/test_forecast_cycle.py b/test/domain/test_forecast_cycle.py
+new file mode 100644
+index 0000000..0a47c61
+--- /dev/null
++++ b/test/domain/test_forecast_cycle.py
+@@ -0,0 +1,58 @@
++import datetime as dt
++from unittest.mock import patch
++
++import pytest
++
++from flex_container_orchestrator.domain.forecast_cycle import (
++    ForecastCycle,
++    candidate_cycles,
++    explicit_cycle,
++    is_cycle_complete,
++    resolve_latest_complete_cycle,
++    stream_for_time,
++)
++
++
++@pytest.mark.parametrize(
++    "time, expected",
++    [("00", "oper"), ("06", "scda"), ("12", "oper"), ("18", "scda")],
++)
++def test_stream_for_time(time, expected):
++    assert stream_for_time(time) == expected
++
++
++def test_explicit_cycle():
++    assert explicit_cycle("20260810", "06") == ForecastCycle(
++        date="20260810",
++        time="06",
++        stream="scda",
++    )
++
++
++def test_candidate_cycles_cross_midnight():
++    now = dt.datetime(2026, 8, 10, 8, 50, tzinfo=dt.timezone.utc)
++    assert candidate_cycles(now=now, lookback_cycles=3) == [
++        ForecastCycle("20260810", "06", "scda"),
++        ForecastCycle("20260810", "00", "oper"),
++        ForecastCycle("20260809", "18", "scda"),
++    ]
++
++
++@patch("flex_container_orchestrator.domain.forecast_cycle._available_field_count")
++def test_is_cycle_complete(mock_count):
++    mock_count.side_effect = [3, 312, 9408, 3288]
++    assert is_cycle_complete(ForecastCycle("20260810", "00", "oper"), 24)
++
++
++@patch("flex_container_orchestrator.domain.forecast_cycle.is_cycle_complete")
++def test_latest_skips_incomplete_cycle(mock_complete):
++    mock_complete.side_effect = [False, True]
++    now = dt.datetime(2026, 8, 10, 8, 50, tzinfo=dt.timezone.utc)
++
++    result = resolve_latest_complete_cycle(
++        24,
++        now=now,
++        lookback_cycles=3,
++    )
++
++    assert result == ForecastCycle("20260810", "00", "oper")
+diff --git a/test/services/test_flexpart_service.py b/test/services/test_flexpart_service.py
+index 6ddec56..20b46b3 100644
+--- a/test/services/test_flexpart_service.py
++++ b/test/services/test_flexpart_service.py
+@@ -1,24 +1,35 @@
+-import logging
+-
+-import pytest
+-
+-from flex_container_orchestrator.services.flexpart_service import run_command
+-
+-
+-# Mock logging
+-@pytest.fixture(autouse=True)
+-def mock_logging(caplog):
+-    with caplog.at_level(logging.INFO):
+-        yield caplog
+-
+-
+-def test_run_command_success():
+-    command = ["echo", "Hello"]
+-    result = run_command(command, capture_output=True)
+-    assert result == b"Hello"
+-
+-
+-def test_run_command_failure():
+-    command = ["false"]  # This command will fail
+-    with pytest.raises(SystemExit):
+-        run_command(command)
++from unittest.mock import patch
++
++from flex_container_orchestrator.services.flexpart_service import run_component
++
++
++@patch("flex_container_orchestrator.services.flexpart_service.subprocess.run")
++def test_run_component(mock_run):
++    class Runtime:
++        compose_file = "/etc/flexpart-ifs/docker-compose.yml"
++
++    class Main:
++        runtime = Runtime()
++
++    class Settings:
++        main = Main()
++
++    run_component(
++        service="flexprep",
++        settings=Settings(),
++        variables={"DATE": "20260810", "STREAM": "oper"},
++    )
++
++    command = [
++        "docker",
++        "compose",
++        "-f",
++        "/etc/flexpart-ifs/docker-compose.yml",
++        "run",
++        "--rm",
++        "flexprep",
++    ]
++    assert mock_run.call_args.args[0] == command
++    assert mock_run.call_args.kwargs["check"] is True
++    assert mock_run.call_args.kwargs["env"]["DATE"] == "20260810"
++    assert mock_run.call_args.kwargs["env"]["STREAM"] == "oper"

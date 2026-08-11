@@ -1,6 +1,6 @@
 services:
   flexpart:
-    image: "${AWS_ACCOUNT_ID}.dkr.ecr.eu-central-2.amazonaws.com/dispersionmodelling/flexpart-ifs-devt:containerizedev"
+    image: docker.io/ninaburg/flexpart-ifs:10.5.0
     volumes:
       - "${METEO_DIR}:/scratch/jobs/data:ro"
       - "${FLEXPART_RUN_DIR}:/scratch/jobs"
@@ -21,7 +21,7 @@ services:
       - SIMULATION_END_DD=${SIMULATION_END_DD}
       - SIMULATION_END_ZZ=${SIMULATION_END_ZZ}
     # The image's default entrypoint uploads to S3 after FLEXPART. For the EWC
-    # workflow, run only generation + FLEXPART and keep the NetCDF output local.
+    # workflow, only generation + FLEXPART and the NetCDF output are kept local.
     entrypoint: ["/bin/bash", "-lc"]
     command:
       - |
@@ -40,7 +40,7 @@ services:
         done
 
   pyflexplot:
-    image: "${AWS_ACCOUNT_ID}.dkr.ecr.eu-central-2.amazonaws.com/dispersionmodelling/pyflexplot-devt:main"
+    image: docker.io/ninaburg/pyflexplot:2.7.1
     volumes:
       - "${FLEXPART_RUN_DIR}:/work/flexpart:ro"
       - "${PLOT_DIR}:/work/plots"

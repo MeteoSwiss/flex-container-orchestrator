@@ -4,6 +4,7 @@ import argparse
 import logging
 from pathlib import Path
 import subprocess
+from time import monotonic
 
 from pydantic import ValidationError
 
@@ -67,8 +68,43 @@ def create_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def print_success_summary(
+    *,
+    cycle,
+    location: str,
+    max_step: int,
+    plot_dir: Path | str,
+    elapsed_seconds: float,
+) -> None:
+    """Print a summary after the complete workflow has succeeded."""
+    plot_dir = Path(plot_dir).resolve()
+    pdfs = sorted(plot_dir.rglob("*.pdf"))
+
+    elapsed_minutes = elapsed_seconds / 60
+
+    print()
+    print("=" * 60)
+    print("FLEXPART-IFS workflow completed successfully")
+    print("=" * 60)
+    print(f"Forecast cycle : {cycle.date} {cycle.time} UTC")
+    print(f"Release site   : {location}")
+    print(f"Duration       : {max_step} hours")
+    print(f"Elapsed time   : {elapsed_minutes:.1f} minutes")
+    print(f"Plots          : {plot_dir}")
+
+    if pdfs:
+        print()
+        print("Generated plots:")
+        for pdf in pdfs:
+            print(f"  - {pdf.relative_to(plot_dir)}")
+
+    print("=" * 60)
+
+
 def main() -> None:
     """Run the FLEXPART workflow orchestrator."""
+    started_at = monotonic()
+
     parser = create_argument_parser()
     args = parser.parse_args()
 
@@ -114,6 +150,14 @@ def main() -> None:
     except Exception as error:
         logger.exception("Workflow execution failed.")
         raise SystemExit(1) from error
+
+    print_success_summary(
+        cycle=cycle,
+        location=args.location,
+        max_step=max_step,
+        plot_dir=settings.main.runtime.plot_dir,
+        elapsed_seconds=monotonic() - started_at,
+    )
 
 
 if __name__ == "__main__":

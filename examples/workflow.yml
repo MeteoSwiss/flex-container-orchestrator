@@ -1,11 +1,6 @@
-logging:
-  root_log_level: INFO
-  formatter: standard
-  child_log_levels: {}
-
+# Minimal configuration for the EWC command-line runtime.
+# Forecast cycle, forecast length and release site are runtime CLI arguments.
 main:
-  app_name: flex-container-orchestrator
-
   runtime:
     compose_file: ./docker-compose.yml
     run_dir: ./runtime/runs
@@ -20,16 +15,5 @@ main:
     expver: "1"
 
   workflow:
-    release_site_name: BEZ
     plotting_preset: opr/ifs-hres-eu/all_pdf
     emission_duration_hours: 1
-
-  db:
-    path: ./runtime/database
-    name: sqlite3-db
-
-  time_settings:
-    tincr: 1
-    tdelta: 6
-    tfreq_f: 6
-    tfreq: 6

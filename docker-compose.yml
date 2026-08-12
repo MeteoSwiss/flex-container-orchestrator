@@ -1,56 +1,53 @@
 services:
-  flexprep:
-    image: "${AWS_ACCOUNT_ID}.dkr.ecr.eu-central-2.amazonaws.com/dispersionmodelling/flexprep:2507.5c478e1152372ac5102715cf4a2648aa89865f1a"
-    volumes:
-      - "${MAIN__DB_PATH}:/src/db/"
-    command: ["--step", "${STEP}", "--date", "${DATE}", "--time", "${TIME}", "--location", "${LOCATION}"]
-    environment:
-      - SVC__MAIN__S3_BUCKETS__INPUT__ENDPOINT_URL=https://object-store.os-api.cci1.ecmwf.int
-      - SVC__MAIN__S3_BUCKETS__INPUT__NAME=flexpart-input
-      - SVC__MAIN__S3_BUCKETS__OUTPUT__ENDPOINT_URL=https://object-store.os-api.cci1.ecmwf.int
-      - SVC__MAIN__S3_BUCKETS__OUTPUT__NAME=flexprep-output
-      - SVC__MAIN__TIME_SETTINGS__TINCR=1
-      - SVC__MAIN__TIME_SETTINGS__TSTART=0
-      - S3_ACCESS_KEY=${S3_ACCESS_KEY}
-      - S3_SECRET_KEY=${S3_SECRET_KEY}
   flexpart:
-    image: "${AWS_ACCOUNT_ID}.dkr.ecr.eu-central-2.amazonaws.com/dispersionmodelling/flexpart-ifs-devt:containerizedev"
+    image: docker.io/ninaburg/flexpart-ifs:10.5.0
     volumes:
-      - "${MAIN__DB_PATH}:/scratch/db/"
+      - "${METEO_DIR}:/scratch/jobs/data:ro"
+      - "${FLEXPART_RUN_DIR}:/scratch/jobs"
     environment:
-      - MAIN__AWS__S3__NWP_MODEL_DATA__ENDPOINT_URL=https://object-store.os-api.cci1.ecmwf.int
-      - MAIN__AWS__S3__NWP_MODEL_DATA__NAME=flexprep-output
-      - MAIN__AWS__S3__NWP_MODEL_DATA__PLATFORM=other
-      - MAIN__AWS__S3__OUTPUT__ENDPOINT_URL=https://object-store.os-api.cci1.ecmwf.int
-      - MAIN__AWS__S3__OUTPUT__NAME=flexpart-output
-      - MAIN__AWS__S3__OUTPUT__PLATFORM=other
-      - MAIN__AWS__DB__NWP_MODEL_DATA__NAME=/scratch/db/sqlite3-db
-      - MAIN__AWS__DB__NWP_MODEL_DATA__BACKEND_TYPE=sqlite
-      - TDELTA=6
-      - TFREQ_F=6
-      - TFREQ=6
       - RELEASE_SITE_NAME=${RELEASE_SITE_NAME}
-      - DEPLOY_SITE=AWS
-      - IBDATE=${IBDATE}
-      - IBTIME=${IBTIME}
-      - IEDATE=${IEDATE} 
-      - IETIME=${IETIME}
       - FORECAST_DATETIME=${FORECAST_DATETIME}
-      - AWS_ACCESS_KEY_ID=${S3_ACCESS_KEY}
-      - AWS_SECRET_ACCESS_KEY=${S3_SECRET_KEY}
+      - MODEL=IFS-Europe
+      - EMISSION_START_YYYY=${EMISSION_START_YYYY}
+      - EMISSION_START_MM=${EMISSION_START_MM}
+      - EMISSION_START_DD=${EMISSION_START_DD}
+      - EMISSION_START_ZZ=${EMISSION_START_ZZ}
+      - EMISSION_END_YYYY=${EMISSION_END_YYYY}
+      - EMISSION_END_MM=${EMISSION_END_MM}
+      - EMISSION_END_DD=${EMISSION_END_DD}
+      - EMISSION_END_ZZ=${EMISSION_END_ZZ}
+      - SIMULATION_END_YYYY=${SIMULATION_END_YYYY}
+      - SIMULATION_END_MM=${SIMULATION_END_MM}
+      - SIMULATION_END_DD=${SIMULATION_END_DD}
+      - SIMULATION_END_ZZ=${SIMULATION_END_ZZ}
+    # The image's default entrypoint uploads to S3 after FLEXPART. For the EWC
+    # workflow, only generation + FLEXPART and the NetCDF output are kept local.
+    entrypoint: ["/bin/bash", "-lc"]
+    command:
+      - |
+        set -euo pipefail
+        python -m flexpart_ifs_utils generate \
+          --flexpart_dir /opt/spack-view \
+          --jobs_dir /scratch/jobs \
+          --datetime "${FORECAST_DATETIME}" \
+          --site "${RELEASE_SITE_NAME}" \
+          --model IFS-Europe
+        names=$$(grep -oP 'name: \K.*' /scratch/jobs/runtime_configuration.yaml)
+        for name in $$names; do
+          echo "Running FLEXPART-IFS for release site: $$name"
+          cd "/scratch/jobs/$$name"
+          bash job
+        done
+
   pyflexplot:
-    image: "${AWS_ACCOUNT_ID}.dkr.ecr.eu-central-2.amazonaws.com/dispersionmodelling/pyflexplot-devt:main"
-    environment:
-      - MAIN__AWS__S3__INPUT__NAME=flexpart-output
-      - MAIN__AWS__S3__INPUT__ENDPOINT_URL=https://object-store.os-api.cci1.ecmwf.int
-      - MAIN__AWS__S3__OUTPUT__NAME=pyflexplot-output
-      - MAIN__AWS__S3__OUTPUT__ENDPOINT_URL=https://object-store.os-api.cci1.ecmwf.int
-      - AWS_ACCESS_KEY_ID=${S3_ACCESS_KEY}
-      - AWS_SECRET_ACCESS_KEY=${S3_SECRET_KEY}
+    image: docker.io/ninaburg/pyflexplot:2.7.1
+    volumes:
+      - "${FLEXPART_RUN_DIR}:/work/flexpart:ro"
+      - "${PLOT_DIR}:/work/plots"
     command: [
       "--preset", "${PRESET}",
       "--merge-pdfs",
-      "--dest=s3://pyflexplot-output",
-      "--setup", "infile", "s3://flexpart-output/${IBDATE}_${IBTIME}/${RELEASE_SITE_NAME}/grid_conc_${IBDATE}${IBTIME}0000.nc",
+      "--dest=/work/plots",
+      "--setup", "infile", "/work/flexpart/${RELEASE_SITE_NAME}/output/grid_conc_${IBDATE}${IBTIME}0000.nc",
       "--setup", "base_time", "${IBDATE}${IBTIME}"
     ]

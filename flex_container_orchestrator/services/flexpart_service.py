@@ -1,152 +1,169 @@
+"""Run the FLEXPART workflow components."""
+
+import datetime as dt
 import logging
 import os
-from pathlib import Path
+import shutil
 import subprocess
-import sys
+from pathlib import Path
 
-from flex_container_orchestrator.domain.lead_time_aggregator import run_aggregator
-from flex_container_orchestrator import CONFIG
-from dotenv import load_dotenv
+from flex_container_orchestrator.config.service_settings import ServiceSettings
+from flex_container_orchestrator.domain.forecast_cycle import ForecastCycle
+from flex_container_orchestrator.services.flexprep_service import prepare_meteorology
 
 logger = logging.getLogger(__name__)
 
-def run_command(command: list[str] | str, capture_output: bool = False) -> bytes | None:
-    """
-    Helper function to run shell commands and handle errors.
-    """
-    try:
-        if capture_output:
-            return subprocess.check_output(command).strip()
-        subprocess.check_call(command)
-    except subprocess.CalledProcessError as e:
-        logger.error(f"Command '{' '.join(command)}' failed with error: {e}")
-        sys.exit(1)
 
-    return None
+def run_component(
+    service: str,
+    settings: ServiceSettings,
+    variables: dict[str, str],
+) -> None:
+    """Run one short-lived Docker Compose service."""
 
-def login_ecr():
-    """
-    Log in to AWS ECR by retrieving the login password and passing it to Docker login.
-    """
+    environment = os.environ.copy()
+    environment.update({key: str(value) for key, value in variables.items()})
 
-    load_dotenv(dotenv_path=Path(".env"),)
-    load_dotenv(dotenv_path=Path(".env.secrets"))
+    command = [
+        "docker",
+        "compose",
+        "-f",
+        settings.main.runtime.compose_file,
+        "run",
+        "--rm",
+        service,
+    ]
 
-    region = os.getenv("AWS_REGION", "eu-central-2")
-    AWS_ACCOUNT_ID=os.getenv('AWS_ACCOUNT_ID')
-    if not AWS_ACCOUNT_ID:
-        raise ValueError("AWS_ACCOUNT_ID environment variable is not set")
+    logger.info("Running workflow component: %s", service)
 
-    repo_url=f"{AWS_ACCOUNT_ID}.dkr.ecr.{region}.amazonaws.com"
-    try:
-        # Step 1: Get the ECR login password
-        login_command = ["aws", "ecr", "get-login-password", "--region", region, "--profile", "ecr-readonly"]
-        login_password = run_command(login_command, capture_output=True)
+    subprocess.run(
+        command,
+        env=environment,
+        check=True,
+    )
 
-        # Step 2: Log in to Docker using the password
-        docker_login_command = [
-            "docker",
-            "login",
-            "--username",
-            "AWS",
-            "--password-stdin",
-            repo_url,
-        ]
 
-        process = subprocess.Popen(docker_login_command, stdin=subprocess.PIPE)
-        process.communicate(input=login_password)
+def _single_run_configuration(
+    date: str,
+    time: str,
+    step: int,
+    emission_duration_hours: int = 1,
+) -> dict[str, str]:
+    """Build timing variables for one forward FLEXPART run."""
+    reference_time = dt.datetime.strptime(f"{date}{time}", "%Y%m%d%H")
+    emission_start = reference_time + dt.timedelta(hours=1)
+    simulation_end = reference_time + dt.timedelta(hours=step)
+    emission_end = min(
+        emission_start + dt.timedelta(hours=emission_duration_hours),
+        simulation_end,
+    )
 
-        if process.returncode != 0:
-            logger.error("Docker login failed. Exiting.")
-            sys.exit(1)
-
-    except subprocess.CalledProcessError as e:
-        logger.error("Error logging in to Docker: %s", e)
-        sys.exit(1)
-
-def main(date: str, location: str, time: str, step: str) -> None:
-    # Retrieve ECR login password and log in to Docker
-    login_ecr()
-
-    # Set only what you know so far
-    env_vars = {
-        "DATE": date,
-        "TIME": time,
-        "STEP": step,
-        "LOCATION": location,
-        "MAIN__DB_PATH": CONFIG.main.db.path,
-
-        # Placeholders for later-use vars to suppress warnings
-        "RELEASE_SITE_NAME": "",
-        "IBDATE": "",
-        "IBTIME": "",
-        "IEDATE": "",
-        "IETIME": "",
-        "FORECAST_DATETIME": "",
-        "PRESET": ""
+    return {
+        "IBDATE": emission_start.strftime("%Y%m%d"),
+        "IBTIME": emission_start.strftime("%H"),
+        "IEDATE": simulation_end.strftime("%Y%m%d"),
+        "IETIME": simulation_end.strftime("%H"),
+        "FORECAST_DATETIME": reference_time.strftime("%Y%m%d%H%M"),
+        "EMISSION_START_YYYY": emission_start.strftime("%Y"),
+        "EMISSION_START_MM": emission_start.strftime("%m"),
+        "EMISSION_START_DD": emission_start.strftime("%d"),
+        "EMISSION_START_ZZ": emission_start.strftime("%H"),
+        "EMISSION_END_YYYY": emission_end.strftime("%Y"),
+        "EMISSION_END_MM": emission_end.strftime("%m"),
+        "EMISSION_END_DD": emission_end.strftime("%d"),
+        "EMISSION_END_ZZ": emission_end.strftime("%H"),
+        "SIMULATION_END_YYYY": simulation_end.strftime("%Y"),
+        "SIMULATION_END_MM": simulation_end.strftime("%m"),
+        "SIMULATION_END_DD": simulation_end.strftime("%d"),
+        "SIMULATION_END_ZZ": simulation_end.strftime("%H"),
     }
 
-    # Write to .env
-    with open(".env", "w") as f:
-        for key, value in env_vars.items():
-            f.write(f"{key}={value}\n")
 
-    load_dotenv(dotenv_path=Path(".env"), override=True)
+def _prepare_runtime_directories(
+    date: str,
+    time: str,
+    location: str,
+    settings: ServiceSettings,
+) -> tuple[Path, Path]:
+    """Create host directories persisted across short-lived containers."""
+    cycle_name = f"{date}T{time}"
+    run_dir = Path(settings.main.runtime.run_dir).expanduser().resolve() / cycle_name
+    plot_dir = (
+        Path(settings.main.runtime.plot_dir).expanduser().resolve()
+        / cycle_name
+        / location
+    )
 
-    # ====== Run flexprep ======
-    try:
-        # Run Docker Compose to launch flexprep
-        docker_compose_command = ["docker", "compose", "run", "--rm", "flexprep"]
-        run_command(docker_compose_command)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    plot_dir.mkdir(parents=True, exist_ok=True)
 
-    except subprocess.CalledProcessError:
-        logger.error("Flexprep failed.")
-        sys.exit(1)
+    # flexpart_ifs_utils uses os.makedirs(job_dir) without exist_ok. Remove only
+    # the selected site's previous job so an explicit cycle can be rerun safely.
+    previous_job = run_dir / location
+    if previous_job.exists():
+        shutil.rmtree(previous_job)
 
-    logger.info("Pre-processing container executed successfully.")
+    runtime_configuration = run_dir / "runtime_configuration.yaml"
+    if runtime_configuration.exists():
+        runtime_configuration.unlink()
 
-    # ====== Run lead_time_aggregator.py ======
-    try:
-        configurations = run_aggregator(date, time, int(step))
+    return run_dir, plot_dir
 
-    except Exception as e:
-        logger.error("Aggregator encountered an error: %s", e)
-        sys.exit(1)
 
-    logger.info("Aggregator launch script executed successfully.")
+def main(
+    date: str,
+    location: str,
+    time: str,
+    stream: str,
+    step: str,
+    settings: ServiceSettings,
+) -> None:
+    """Prepare complete IFS meteorology, then run FLEXPART and Pyflexplot."""
+    max_step = int(step)
+    cycle = ForecastCycle(date=date, time=time, stream=stream)
 
-    # ====== Run Flexpart and Pyflexplot ======
-    for config in configurations:
-        env_vars.update({
-            "RELEASE_SITE_NAME": "BEZ",
-            "IBDATE": config["IBDATE"],
-            "IBTIME": config["IBTIME"],
-            "IEDATE": config["IEDATE"],
-            "IETIME": config["IETIME"],
-            "FORECAST_DATETIME": config["FORECAST_DATETIME"],
-            "PRESET": "opr/ifs-hres-eu/all_pdf"
-        })
+    # Synchronous readiness gate. Any MARS/flexprep/validation failure raises
+    # here, so FLEXPART is never launched with partial meteorology.
+    meteorology_dir = prepare_meteorology(
+        cycle=cycle,
+        max_step=max_step,
+        settings=settings,
+    )
 
-        with open(".env", "w") as f:
-            for key, value in env_vars.items():
-                f.write(f"{key}={value}\n")
+    run_dir, plot_dir = _prepare_runtime_directories(
+        date=date,
+        time=time,
+        location=location,
+        settings=settings,
+    )
+    configuration = _single_run_configuration(
+        date,
+        time,
+        max_step,
+        settings.main.workflow.emission_duration_hours,
+    )
+    run_variables = {
+        "DATE": date,
+        "TIME": time,
+        "STREAM": stream,
+        "STEP": step,
+        "LOCATION": location,
+        "METEO_DIR": str(meteorology_dir),
+        "FLEXPART_RUN_DIR": str(run_dir),
+        "PLOT_DIR": str(plot_dir),
+        "RELEASE_SITE_NAME": location,
+        "PRESET": settings.main.workflow.plotting_preset,
+        **configuration,
+    }
 
-        load_dotenv(dotenv_path=Path(".env"), override=True)
+    run_component(
+        service="flexpart",
+        settings=settings,
+        variables=run_variables,
+    )
 
-        try:
-            # Launch Flexpart using Docker Compose
-            docker_compose_command = ["docker", "compose", "run", "--rm", "flexpart"]
-            run_command(docker_compose_command)
-
-        except subprocess.CalledProcessError:
-            logger.error("Error running Flexpart for configuration: %s", config)
-            sys.exit(1)
-
-        try:
-            # Launch Pyflexplot using Docker Compose
-            docker_compose_command = ["docker", "compose", "run", "--rm", "pyflexplot"]
-            run_command(docker_compose_command)
-
-        except subprocess.CalledProcessError:
-            logger.error("Error running Pyflexplot for configuration: %s", config)
-            sys.exit(1)
+    run_component(
+        service="pyflexplot",
+        settings=settings,
+        variables=run_variables,
+    )

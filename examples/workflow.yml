@@ -1,0 +1,19 @@
+# Minimal configuration for the EWC command-line runtime.
+# Forecast cycle, forecast length and release site are runtime CLI arguments.
+main:
+  runtime:
+    compose_file: ./docker-compose.yml
+    run_dir: ./runtime/runs
+    plot_dir: ./runtime/plots
+
+  flexprep:
+    output_dir: ./runtime/meteorology
+    area: [65, -10, 35, 47]
+    grid: [0.25, 0.25]
+    max_level: 137
+    mars_class: od
+    expver: "1"
+
+  workflow:
+    plotting_preset: opr/ifs-hres-eu/all_pdf
+    emission_duration_hours: 1

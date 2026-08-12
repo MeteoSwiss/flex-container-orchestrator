@@ -99,3 +99,8 @@ ENV/
 
 # mypy
 .mypy_cache/
+
+# Local workflow runtime files
+.env
+.env.secrets
+runtime/

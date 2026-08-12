@@ -160,7 +160,7 @@ texinfo_documents = [
         "flex-container-orchestrator Documentation",
         author,
         "flex_container_orchestrator",
-        "The flex-container-orchestrator manages Aviso notifications and triggers the flexprep and flexpart containers, as well as the file aggregation script for Flexpart.",
+        "The flex-container-orchestrator provides the command-line orchestration layer for the FLEXPART-IFS workflow used by the European Weather Cloud (EWC) blueprint.",
         "Miscellaneous",
     ),
 ]

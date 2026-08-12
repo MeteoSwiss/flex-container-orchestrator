@@ -2,7 +2,7 @@
 name = "flex-container-orchestrator"
 # Keep only Major and Minor version in this configuration,
 # the patch version is calculated when releasing the library
-version = "1.0"
+version = "0.1.1"
 description = "Orchestrate IFS retrieval/preprocessing, FLEXPART simulations, and plotting."
 authors = ["Nina Burgdorfer <nina.burgdorfer@meteoswiss.ch>"]
 readme = "README.rst"

@@ -43,27 +43,6 @@ Runtime overview
       Pyflexplot
     Docker Compose
 
-Aviso status
-------------
-
-Aviso is **not part of the current EWC command-line workflow**.
-
-The files under ``flex_container_orchestrator/config/aviso/`` originate from the
-previous event-driven implementation and are retained only as legacy/reference
-configuration. They are not installed, loaded, or invoked by
-``flexpart-workflow``.
-
-For the EWC blueprint, forecast-cycle selection is handled directly by the
-orchestrator:
-
-* ``--latest`` checks recent IFS cycles in MARS and selects the newest complete
-  cycle for the requested forecast lead time.
-* ``--date`` together with ``--time`` selects an explicit cycle.
-
-The EWC blueprint therefore does not require an Aviso listener or Aviso service.
-If an event-driven Aviso mode is reintroduced in the future, its configuration
-should be validated separately before being documented as a supported runtime.
-
 Requirements
 ------------
 
